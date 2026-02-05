@@ -1,50 +1,40 @@
 import psycopg2
 import os
-from dotenv import load_dotenv
+from dotenv import load_dotenv  
 from datetime import datetime
 
 load_dotenv()
 
 
+import sqlite3
+import os
+from datetime import datetime
+
 class Database:
     def __init__(self):
-        self.dbname = os.environ.get("DBNAME")
-        self.user = os.environ.get("DBUSER")
-        self.password = os.environ.get("DBPASSWORD")
-        self.host = os.environ.get("DBHOST")
-        self.port = os.environ.get("DBPORT")
+        self.dbname = "db.sqlite3"  # Ensure this is the path to the SQLite database file
 
     def _db_connect(self):
-        return psycopg2.connect(
-            dbname=self.dbname,
-            user=self.user,
-            password=self.password,
-            host=self.host,
-            port=self.port,
-        )
+        # SQLite only needs a path to the database file, unlike psycopg2 which requires a user and password
+        return sqlite3.connect(self.dbname)
 
     def _execute_query(self, query, params):
-        try:
-            conn = self._db_connect()
-            cursor = conn.cursor()
-            self.cursor = cursor
-            cursor.execute(query, params)
-            result = cursor.fetchall()
-            conn.commit()
-            conn.close()
-            return result
-        except Exception as e:
-            print(f"An error occurred: {e}")
-            conn.close()
-            return None
+        conn = self._db_connect()
+        cursor = conn.cursor()
+        cursor.execute(query, params)
+        # In SQLite, we use `fetchall` right after `execute` if we're retrieving data
+        result = cursor.fetchall()
+        conn.commit()
+        conn.close()
+        return result
 
     def get_details(self, first_name):
-        query = "SELECT * FROM api_criminals WHERE id=%s"
+        query = "SELECT * FROM api_criminals WHERE id=?"
         rows = self._execute_query(query, (first_name,))
         return rows[0] if rows else []
 
     def get_camera(self, url):
-        query = "SELECT * FROM api_camera WHERE url=%s"
+        query = "SELECT * FROM api_camera WHERE url=?"
         rows = self._execute_query(query, (url,))
         return rows[0] if rows else []
 
@@ -57,7 +47,7 @@ class Database:
         query = self._execute_query(
             """SELECT criminal_id, encoding FROM api_encodings;""", ()
         )
-        return [row[-1] for row in query], [rower[0] for rower in query]
+        return [row[1] for row in query], [row[0] for row in query]
 
     def insert_records(self, image, date_recorded, criminal, camera):
         connection = self._db_connect()
@@ -65,32 +55,31 @@ class Database:
         cursor.execute(
             """
             INSERT INTO api_criminalsrecords (image_path, date_recorded, criminal_id, camera_id)
-            VALUES (%s, %s, %s, %s)
+            VALUES (?, ?, ?, ?)
             """,
             (image, date_recorded, criminal, camera)
         )
         connection.commit()
+        cursor.close()
+        connection.close()
 
     def get_by_similar(self, partial_url):
-        query = """SELECT * FROM api_camera WHERE url ILIKE %s;"""
+        query = """SELECT * FROM api_camera WHERE url LIKE ?;"""
         connection = self._db_connect()
         cursor = connection.cursor()
-
-        # Add '%' wildcard before and after the partial_url to find similar matches
         like_pattern = f"%{partial_url}%"
-
         cursor.execute(query, (like_pattern,))
         results = cursor.fetchall()
         cursor.close()
         connection.close()
         keys = ["id", "name", "url", "longitude", "latitude", "image"]
+        context = {}
         if results:
             results = results[0]
-        context_zip = list(zip(keys, results))
-        print(context_zip)
-        context = {key: val for key, val in context_zip}
-
+            context_zip = zip(keys, results)
+            context = {key: val for key, val in context_zip}
         return context
+
 
 
 def get_details(first_name):
